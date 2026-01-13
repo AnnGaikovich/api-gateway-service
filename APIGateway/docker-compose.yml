@@ -3,7 +3,7 @@ services:
   api-gateway:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: dockerfile
     container_name: api-gateway
     ports:
       - "8083:8083"
@@ -14,6 +14,7 @@ services:
       AUTH_SERVICE_URL: http://localhost:8082
       USER_SERVICE_URL: http://localhost:8080
       ORDER_SERVICE_URL: http://localhost:8081
+      PAYMENT_SERVICE_URL: http://localhost:8084
       USER_SERVICE_API_KEY: internal-auth-key-12345
     networks:
       - microservices-network
@@ -27,6 +28,7 @@ volumes:
   postgres-auth-data:
   postgres-user-data:
   postgres-order-data:
+  postgres-payment-data:
   redis-data:
 
 networks:

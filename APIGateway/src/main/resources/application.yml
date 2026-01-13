@@ -38,6 +38,13 @@ spring:
           filters:
             - SetPath=/actuator/health
 
+        - id: payment-service-health
+          uri: http://localhost:8084
+          predicates:
+            - Path=/actuator/health/payment
+          filters:
+            - SetPath=/actuator/health
+
         # Auth Service - JWT endpoints
         - id: auth-service-public
           uri: http://localhost:8082
@@ -60,6 +67,15 @@ spring:
           uri: http://localhost:8081
           predicates:
             - Path=/api/orders/**, /api/items/**
+          filters:
+            - RewritePath=/api/(?<segment>.*), /api/$\{segment}
+            - name: JwtAuthenticationFilter
+
+        # Payment Service - JWT endpoints
+        - id: payment-service
+          uri: http://localhost:8084
+          predicates:
+            - Path=/api/payments/**
           filters:
             - RewritePath=/api/(?<segment>.*), /api/$\{segment}
             - name: JwtAuthenticationFilter
