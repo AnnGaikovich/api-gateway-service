@@ -1,0 +1,209 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: api-gateway
+  main:
+    web-application-type: reactive
+
+  cloud:
+    loadbalancer:
+      enabled: false
+    gateway:
+      discovery:
+        locator:
+          enabled: false
+      routes:
+
+        # Health checks
+        - id: auth-service-health
+          uri: http://localhost:8082
+          predicates:
+            - Path=/actuator/health/auth
+          filters:
+            - SetPath=/actuator/health
+
+        - id: user-service-health
+          uri: http://localhost:8080
+          predicates:
+            - Path=/actuator/health/user
+          filters:
+            - SetPath=/actuator/health
+
+        - id: order-service-health
+          uri: http://localhost:8081
+          predicates:
+            - Path=/actuator/health/order
+          filters:
+            - SetPath=/actuator/health
+
+        - id: payment-service-health
+          uri: http://localhost:8084
+          predicates:
+            - Path=/actuator/health/payment
+          filters:
+            - SetPath=/actuator/health
+
+        # Auth Service - JWT endpoints
+        - id: auth-service-public
+          uri: http://localhost:8082
+          predicates:
+            - Path=/api/v1/auth/login, /api/v1/auth/refresh
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /api/v1/$\{segment}
+
+        # User Service - JWT endpoints
+        - id: user-service
+          uri: http://localhost:8080
+          predicates:
+            - Path=/api/v1/users/**, /api/v1/cards/**, /api/v1/internal/users/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /api/v1/$\{segment}
+            - name: JwtAuthenticationFilter
+
+        # Order Service - JWT endpoints
+        - id: order-service
+          uri: http://localhost:8081
+          predicates:
+            - Path=/api/orders/**, /api/items/**
+          filters:
+            - RewritePath=/api/(?<segment>.*), /api/$\{segment}
+            - name: JwtAuthenticationFilter
+
+        # Payment Service - JWT endpoints
+        - id: payment-service
+          uri: http://localhost:8084
+          predicates:
+            - Path=/api/payments/**
+          filters:
+            - RewritePath=/api/(?<segment>.*), /api/$\{segment}
+            - name: JwtAuthenticationFilter
+
+        # Token validation
+        - id: auth-service-validate
+          uri: http://localhost:8082
+          predicates:
+            - Path=/api/v1/auth/validate
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /api/v1/$\{segment}
+
+        # Auth Service - DELETE credentials endpoint
+        - id: auth-service-credentials-delete
+          uri: http://localhost:8082
+          predicates:
+            - Method=DELETE
+            - Path=/api/v1/auth/credentials/{userId}
+          filters:
+            - name: JwtAuthenticationFilter
+
+        # Custom Registration (Gateway)
+        - id: custom-register
+          uri: http://localhost:8083
+          predicates:
+            - Path=/api/v1/auth/register
+
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials
+        - name: CircuitBreaker
+          args:
+            name: authService
+            fallbackUri: forward:/fallback/auth
+
+redis:
+  host: localhost
+  port: 6379
+  timeout: 60000
+
+# JWT Configuration
+app:
+  jwt:
+    validation-endpoint: http://localhost:8082/api/v1/auth/validate
+    public-key: |
+      -----BEGIN PUBLIC KEY-----
+      MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuP5gtequln/5vgEsM2GF
+      sK65TJfv0qgxnNWEbyHwmTeavpudmkQU71TzmQD6RkBy2BnHLa2ET2Su4IJUc4IX
+      xscTM/ahIcl+liLX7bKOM3fkGMylK7N8q7sz2hRpdzeDpO9tvYwNCvFihWUI8wRO
+      vfMGwgS9YjoXr/yBItzHzEO+FSYLDVxdSQF4UhMtbhQJ5VYf2lZy4LCb7j2S2fTy
+      G0DhAGjPMsAeDA8gwF78AVivWCCCsK+GKg8ttNMpS8795Bu2+LCJNrCE7sGeY2Ti
+      lx2V6xsyGK8+66gDGCEMemjEBverwoFE22Klf9AiUYwKBKlxVFosvMIhDBTqed92
+      /wIDAQAB
+      -----END PUBLIC KEY-----
+
+# Services URLs
+services:
+  auth:
+    url: http://localhost:8082
+    internal:
+      credentials-endpoint: /api/v1/auth/register
+      delete-credentials-endpoint: /api/v1/auth/credentials/{userId}
+    api-key: ${USER_SERVICE_API_KEY:internal-auth-key-12345}
+  user:
+    url: http://localhost:8080
+    internal:
+      create-user-endpoint: /api/v1/internal/users
+    api-key: ${USER_SERVICE_API_KEY:internal-auth-key-12345}
+  order:
+    url: http://localhost:8081
+    internal:
+      create-order-endpoint: /api/orders
+    api-key: ${USER_SERVICE_API_KEY:internal-auth-key-12345}
+
+# Circuit breaker configuration
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        waitDurationInOpenState: 10s
+        failureRateThreshold: 50
+        slowCallRateThreshold: 100
+        slowCallDurationThreshold: 2s
+    instances:
+      authService:
+        baseConfig: default
+      userService:
+        baseConfig: default
+      registrationService:
+        baseConfig: default
+
+retry:
+  configs:
+    default:
+      maxAttempts: 3
+      waitDuration: 500ms
+      retryExceptions:
+        - org.springframework.web.reactive.function.client.WebClientRequestException
+        - java.net.ConnectException
+  instances:
+    registrationService:
+      baseConfig: default
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    org.springframework.cloud.gateway: DEBUG
+    com.gateway: DEBUG
+    reactor.netty: DEBUG
+    org.springframework.security: DEBUG
+    org.springframework.cloud.gateway.handler.RoutePredicateHandlerMapping: TRACE
+    org.springframework.cloud.gateway.handler.FilteringWebHandler: DEBUG
+    org.springframework.cloud.gateway.route.RouteDefinitionRouteLocator: TRACE
+
+# === Enable Eureka ===
+eureka:
+  client:
+    enabled: false
+  instance:
+    enabled: false
